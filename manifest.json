@@ -1,0 +1,18 @@
+{
+  "name": "港超市格價王",
+  "short_name": "超市格價王",
+  "description": "接駁香港消委會格價資訊通真實數據，實時追蹤超市變價、自動選最平及顯示分店位置。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

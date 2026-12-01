@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#059669" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="超市格價王" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
+  <title>港超市格價王 · 實時真實數據版</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
+      background-color: #f8fafc;
+      padding-bottom: calc(72px + env(safe-area-inset-bottom));
+    }
+    .bottom-nav { padding-bottom: env(safe-area-inset-bottom); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="text-slate-900">
+  <!-- Mobile Top App Bar -->
+  <header class="sticky top-0 z-30 bg-emerald-600 text-white shadow-sm">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div>
+        <h1 class="text-base font-bold leading-tight">港超市格價王</h1>
+        <p id="syncStatusText" class="text-[11px] text-emerald-100">正在連線香港消委會開放數據...</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="refreshBtn" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-xs font-semibold active:scale-95 transition">
+          立即同步
+        </button>
+        <button id="openReportBtn" class="px-2.5 py-1.5 rounded-lg bg-white text-emerald-700 text-xs font-bold active:scale-95 transition">
+          + 報料
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+    <!-- TAB: COMPARE -->
+    <section id="view-compare" class="space-y-3">
+      <!-- Search Bar -->
+      <div class="flex gap-2">
+        <input id="searchInput" type="search" placeholder="搜尋真實商品（例如：米、維他奶、紙巾、咖啡）..."
+          class="flex-1 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        <select id="sortSelect" class="bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700">
+          <option value="savings">慳最多</option>
+          <option value="cheapest">最平價</option>
+          <option value="name">名稱</option>
+        </select>
+      </div>
+
+      <!-- Store Filter Bar (Single or Multi Select) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-700">篩選超市（可單選或多選）</span>
+          <div class="flex items-center gap-2">
+            <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <input id="singleModeToggle" type="checkbox" class="rounded text-emerald-600" />
+              單選模式
+            </label>
+            <button id="selectAllBtn" class="text-[11px] font-semibold text-emerald-700">全選</button>
+          </div>
+        </div>
+        <div id="storeChips" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Category Pills -->
+      <div id="categoryBar" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+      <!-- Results Count -->
+      <div class="flex items-center justify-between text-xs text-slate-500 px-1">
+        <span id="resultCountText">載入中...</span>
+        <span class="text-[11px]">數據來源：消委會格價資訊通</span>
+      </div>
+
+      <!-- Product Cards -->
+      <div id="productList" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB: CHANGES -->
+    <section id="view-changes" class="hidden space-y-3">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4">
+        <h2 class="text-sm font-bold text-slate-900">實時變價紀錄</h2>
+        <p class="text-xs text-slate-500 mt-0.5">每次系統自動同步或街坊報價發現加價／減價，都會即時推送到呢度。</p>
+      </div>
+      <div id="changesList" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB: STORES / LOCATIONS -->
+    <section id="view-stores" class="hidden space-y-3">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4">
+        <h2 class="text-sm font-bold text-slate-900">超市分店位置及網店資料</h2>
+        <p class="text-xs text-slate-500 mt-0.5">點擊分店即可開啟 Google Maps 導航，或按「只睇呢間」單獨格價。</p>
+      </div>
+      <div id="storesList" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB: BASKET -->
+    <section id="view-basket" class="hidden space-y-3">
+      <div id="basketSummary" class="bg-emerald-600 text-white rounded-2xl p-4 shadow-sm"></div>
+      <div id="basketItems" class="space-y-2.5"></div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="bottom-nav fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 text-center">
+      <button data-nav="compare" class="nav-btn py-2.5 text-xs font-bold text-emerald-600">🛒 格價</button>
+      <button data-nav="changes" class="nav-btn py-2.5 text-xs font-medium text-slate-500">🔔 變價</button>
+      <button data-nav="stores" class="nav-btn py-2.5 text-xs font-medium text-slate-500">📍 位置</button>
+      <button data-nav="basket" class="nav-btn py-2.5 text-xs font-medium text-slate-500">🛍️ 籃 (<span id="navBasketCount">0</span>)</button>
+    </div>
+  </nav>
+
+  <!-- Report Live Store Price Modal -->
+  <div id="reportModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-2xl sm:rounded-2xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold">街坊即場報價（實體店 / HKTVmall）</h3>
+        <button id="closeReportBtn" class="text-slate-400 hover:text-slate-700 text-lg font-bold">&times;</button>
+      </div>
+      <form id="reportForm" class="space-y-3">
+        <input id="repBrand" type="text" placeholder="品牌（例如：金象牌）" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
+        <input id="repName" type="text" required placeholder="商品名稱 *" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
+        <div class="grid grid-cols-2 gap-2">
+          <select id="repStore" class="px-3 py-2 border border-slate-200 rounded-xl text-sm"></select>
+          <input id="repPrice" type="number" step="0.1" min="0.1" required placeholder="價錢 HK$ *" class="px-3 py-2 border border-slate-200 rounded-xl text-sm" />
+        </div>
+        <input id="repOffer" type="text" placeholder="優惠備註（選填，例如：買2件$40）" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" />
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700">即時提交並廣播更新</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg"></div>
+
+  <script>
+    const appState = {
+      stores: [],
+      storeMap: {},
+      selectedStores: new Set(),
+      singleMode: false,
+      categories: [],
+      activeCategory: '',
+      search: '',
+      sort: 'savings',
+      products: [],
+      changes: [],
+      basket: {},
+      activeTab: 'compare'
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 2500);
+    }
+
+    async function fetchJSON(url, opts) {
+      const r = await fetch(url, opts);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    }
+
+    async function loadInitial() {
+      try {
+        const [health, storesData, catData] = await Promise.all([
+          fetchJSON('/api/health'),
+          fetchJSON('/api/stores'),
+          fetchJSON('/api/categories')
+        ]);
+        appState.stores = storesData.stores;
+        appState.storeMap = Object.fromEntries(appState.stores.map(s => [s.code, s]));
+        appState.selectedStores = new Set(appState.stores.map(s => s.code));
+        appState.categories = catData.categories;
+
+        const syncText = health.last_sync
+          ? `已同步 ${health.products_in_db} 項真實商品`
+          : '等待初次同步（按「立即同步」下載最新價錢）';
+        document.getElementById('syncStatusText').textContent = syncText;
+
+        renderStoreChips();
+        renderCategories();
+        renderStoresTab();
+        populateReportStores();
+        await Promise.all([loadProducts(), loadChanges()]);
+      } catch (err) {
+        document.getElementById('syncStatusText').textContent = '連線後端失敗，請確認伺服器已啟動';
+      }
+    }
+
+    async function loadProducts() {
+      const params = new URLSearchParams({
+        q: appState.search,
+        stores: Array.from(appState.selectedStores).join(','),
+        cat1: appState.activeCategory,
+        sort: appState.sort,
+        limit: '60'
+      });
+      const data = await fetchJSON(`/api/products?${params.toString()}`);
+      appState.products = data.items;
+      document.getElementById('resultCountText').textContent = `顯示 ${data.items.length} / 共 ${data.total} 項商品`;
+      renderProducts();
+    }
+
+    async function loadChanges() {
+      const data = await fetchJSON('/api/changes?limit=40');
+      appState.changes = data.changes;
+      renderChanges();
+    }
+
+    function renderStoreChips() {
+      const el = document.getElementById('storeChips');
+      el.innerHTML = appState.stores.map(s => {
+        const active = appState.selectedStores.has(s.code);
+        return `
+          <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+            <button data-toggle-store="${s.code}" class="px-2.5 py-1 font-semibold flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>
+              ${s.shortName}
+            </button>
+            <button data-only-store="${s.code}" class="px-1.5 py-1 text-[10px] border-l ${active ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-400'}">只睇</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderCategories() {
+      const el = document.getElementById('categoryBar');
+      const allCats = ['全部', ...appState.categories.slice(0, 14)];
+      el.innerHTML = allCats.map(c => {
+        const val = c === '全部' ? '' : c;
+        const active = appState.activeCategory === val;
+        return `<button data-cat="${val}" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold ${active ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${c}</button>`;
+      }).join('');
+    }
+
+    function renderProducts() {
+      const el = document.getElementById('productList');
+      if (!appState.products.length) {
+        el.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">暫時未有符合條件嘅商品。如果剛啟動伺服器，請按右上角「立即同步」下載最新消委會數據。</div>';
+        return;
+      }
+      el.innerHTML = appState.products.map(p => {
+        const entries = Object.entries(p.prices).sort((a, b) => a[1] - b[1]);
+        const qty = appState.basket[p.code]?.qty || 0;
+        return `
+          <article class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <span class="text-[10px] font-semibold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">${p.cat1}</span>
+                <h3 class="text-sm font-bold text-slate-900 mt-1">${p.brand ? p.brand + ' · ' : ''}${p.name}</h3>
+              </div>
+              <div class="text-right shrink-0">
+                ${p.savings > 0 ? `<span class="text-[10px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">慳 $${p.savings.toFixed(1)}</span>` : ''}
+                <div class="text-lg font-extrabold text-emerald-600 font-mono">$${p.cheapest.price.toFixed(1)}</div>
+              </div>
+            </div>
+            <div class="space-y-1.5">
+              ${entries.map(([scode, price], i) => {
+                const st = appState.storeMap[scode] || { name: scode, primaryLocation: '', channelLabel: '' };
+                const offer = p.offers[scode];
+                const best = i === 0;
+                return `
+                  <div class="rounded-xl px-3 py-2 flex items-center justify-between gap-2 ${best ? 'bg-emerald-50 border border-emerald-200' : 'bg-slate-50 border border-slate-100'}">
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1">
+                        ${best ? '<span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">最平</span>' : ''}
+                        <span class="text-xs font-bold">${st.name}</span>
+                        <span class="text-[10px] text-slate-500">${st.channelLabel}</span>
+                      </div>
+                      <p class="text-[11px] text-slate-500 truncate mt-0.5">📍 ${st.primaryLocation}</p>
+                      ${offer ? `<p class="text-[10px] text-amber-700 font-medium mt-0.5">優惠：${offer}</p>` : ''}
+                    </div>
+                    <div class="text-right shrink-0 font-mono font-bold ${best ? 'text-emerald-700' : 'text-slate-800'}">$${price.toFixed(1)}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="flex justify-end pt-1">
+              <button data-add-basket="${p.code}" class="px-3 py-1.5 rounded-xl text-xs font-bold ${qty > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-900 text-white'}">
+                ${qty > 0 ? `已加入格價籃 (${qty}) +1` : '+ 加入格價籃'}
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderChanges() {
+      const el = document.getElementById('changesList');
+      if (!appState.changes.length) {
+        el.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">暫未有變價紀錄，當下次同步發現價錢變動時會自動顯示。</div>';
+        return;
+      }
+      el.innerHTML = appState.changes.map(c => {
+        const drop = c.diff < 0;
+        const st = appState.storeMap[c.supermarket_code]?.shortName || c.supermarket_code;
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0">
+              <span class="px-1.5 py-0.5 rounded font-bold ${drop ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${drop ? '▼ 減價' : '▲ 加價'}</span>
+              <span class="font-bold ml-1">${st}</span>
+              <p class="text-slate-700 truncate mt-0.5">${c.product_name}</p>
+            </div>
+            <div class="text-right font-mono shrink-0">
+              <span class="text-slate-400 line-through">$${Number(c.old_price).toFixed(1)}</span>
+              <div class="font-bold ${drop ? 'text-emerald-600' : 'text-red-600'}">$${Number(c.new_price).toFixed(1)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStoresTab() {
+      const el = document.getElementById('storesList');
+      el.innerHTML = appState.stores.map(s => `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full" style="background:${s.color}"></span>
+              <h3 class="text-sm font-bold">${s.name}</h3>
+            </div>
+            <button data-only-store-go="${s.code}" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold">只睇呢間</button>
+          </div>
+          <p class="text-xs text-slate-600">${s.deliveryInfo}</p>
+          ${s.branches && s.branches.length ? `
+            <div class="space-y-1.5">
+              ${s.branches.map(b => `
+                <div class="p-2.5 rounded-xl bg-slate-50 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <p class="font-bold">${b.name}</p>
+                    <p class="text-slate-500 text-[11px]">${b.address}</p>
+                  </div>
+                  <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.name + ' ' + b.address)}" target="_blank" rel="noopener"
+                     class="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-emerald-700">地圖</a>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          <a href="${s.officialUrl}" target="_blank" rel="noopener" class="inline-block text-xs font-semibold text-indigo-600 underline">查看官方全部門市／網店</a>
+        </div>
+      `).join('');
+    }
+
+    function renderBasket() {
+      const entries = Object.values(appState.basket);
+      const totalQty = entries.reduce((a, b) => a + b.qty, 0);
+      document.getElementById('navBasketCount').textContent = String(totalQty);
+      const sumEl = document.getElementById('basketSummary');
+      const itemsEl = document.getElementById('basketItems');
+      if (!entries.length) {
+        sumEl.innerHTML = '<p class="text-sm font-bold">格價籃係空嘅</p><p class="text-xs text-emerald-100 mt-1">返去「格價」分頁加入貨品，自動計最抵買組合。</p>';
+        itemsEl.innerHTML = '';
+        return;
+      }
+      const total = entries.reduce((acc, e) => acc + e.item.cheapest.price * e.qty, 0);
+      sumEl.innerHTML = `<p class="text-xs text-emerald-100">跨超市自動選最平總額</p><p class="text-2xl font-extrabold font-mono mt-1">$${total.toFixed(1)}</p>`;
+      itemsEl.innerHTML = entries.map(({ item, qty }) => {
+        const st = appState.storeMap[item.cheapest.supermarketCode]?.shortName || item.cheapest.supermarketCode;
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0">
+              <p class="font-bold truncate">${item.name}</p>
+              <p class="text-emerald-700">最平：${st} ($${item.cheapest.price.toFixed(1)} × ${qty})</p>
+            </div>
+            <button data-remove-basket="${item.code}" class="text-red-500 font-semibold shrink-0">移除</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function populateReportStores() {
+      document.getElementById('repStore').innerHTML = appState.stores
+        .map(s => `<option value="${s.code}">${s.shortName}</option>`)
+        .join('');
+    }
+
+    function switchTab(tab) {
+      appState.activeTab = tab;
+      ['compare', 'changes', 'stores', 'basket'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const active = b.dataset.nav === tab;
+        b.className = active ? 'nav-btn py-2.5 text-xs font-bold text-emerald-600' : 'nav-btn py-2.5 text-xs font-medium text-slate-500';
+      });
+      if (tab === 'basket') renderBasket();
+      if (tab === 'changes') loadChanges();
+    }
+
+    // Event bindings
+    document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.nav)));
+
+    let searchTimer = null;
+    document.getElementById('searchInput').addEventListener('input', e => {
+      appState.search = e.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadProducts, 250);
+    });
+    document.getElementById('sortSelect').addEventListener('change', e => {
+      appState.sort = e.target.value;
+      loadProducts();
+    });
+    document.getElementById('singleModeToggle').addEventListener('change', e => {
+      appState.singleMode = e.target.checked;
+      if (appState.singleMode && appState.selectedStores.size > 1) {
+        appState.selectedStores = new Set([Array.from(appState.selectedStores)[0]]);
+        renderStoreChips();
+        loadProducts();
+      }
+    });
+    document.getElementById('selectAllBtn').addEventListener('click', () => {
+      appState.singleMode = false;
+      document.getElementById('singleModeToggle').checked = false;
+      appState.selectedStores = new Set(appState.stores.map(s => s.code));
+      renderStoreChips();
+      loadProducts();
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', async () => {
+      showToast('正在向消委會開放數據同步最新價格...');
+      try {
+        const res = await fetchJSON('/api/refresh', { method: 'POST' });
+        showToast(`同步完成：共 ${res.synced} 項商品`);
+        await loadInitial();
+      } catch (e) {
+        showToast('同步失敗，請稍後再試');
+      }
+    });
+
+    document.getElementById('openReportBtn').addEventListener('click', () => {
+      document.getElementById('reportModal').classList.remove('hidden');
+    });
+    document.getElementById('closeReportBtn').addEventListener('click', () => {
+      document.getElementById('reportModal').classList.add('hidden');
+    });
+
+    document.getElementById('reportForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const payload = {
+        brand: document.getElementById('repBrand').value,
+        name: document.getElementById('repName').value,
+        supermarket_code: document.getElementById('repStore').value,
+        price: parseFloat(document.getElementById('repPrice').value),
+        offer: document.getElementById('repOffer').value
+      };
+      await fetchJSON('/api/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      document.getElementById('reportForm').reset();
+      document.getElementById('reportModal').classList.add('hidden');
+      showToast('已提交報價並即時更新！');
+      await loadProducts();
+    });
+
+    document.addEventListener('click', e => {
+      const tStore = e.target.closest('[data-toggle-store]');
+      if (tStore) {
+        const c = tStore.dataset.toggleStore;
+        if (appState.singleMode) {
+          appState.selectedStores = new Set([c]);
+        } else {
+          appState.selectedStores.has(c) ? appState.selectedStores.delete(c) : appState.selectedStores.add(c);
+        }
+        renderStoreChips();
+        loadProducts();
+        return;
+      }
+      const oStore = e.target.closest('[data-only-store]');
+      if (oStore) {
+        appState.selectedStores = new Set([oStore.dataset.onlyStore]);
+        renderStoreChips();
+        loadProducts();
+        return;
+      }
+      const oGo = e.target.closest('[data-only-store-go]');
+      if (oGo) {
+        appState.selectedStores = new Set([oGo.dataset.onlyStoreGo]);
+        renderStoreChips();
+        switchTab('compare');
+        loadProducts();
+        return;
+      }
+      const cat = e.target.closest('[data-cat]');
+      if (cat) {
+        appState.activeCategory = cat.dataset.cat;
+        renderCategories();
+        loadProducts();
+        return;
+      }
+      const addB = e.target.closest('[data-add-basket]');
+      if (addB) {
+        const code = addB.dataset.addBasket;
+        const item = appState.products.find(p => p.code === code);
+        if (item) {
+          appState.basket[code] = { item, qty: (appState.basket[code]?.qty || 0) + 1 };
+          renderProducts();
+          renderBasket();
+          showToast('已加入格價籃');
+        }
+        return;
+      }
+      const remB = e.target.closest('[data-remove-basket]');
+      if (remB) {
+        delete appState.basket[remB.dataset.removeBasket];
+        renderBasket();
+        renderProducts();
+      }
+    });
+
+    // Live Server-Sent Events (SSE) subscription
+    function connectSSE() {
+      try {
+        const es = new EventSource('/api/stream');
+        es.addEventListener('price_changes', () => {
+          showToast('偵測到最新變價，已自動更新！');
+          loadProducts();
+          loadChanges();
+        });
+        es.addEventListener('user_report', () => {
+          loadProducts();
+          loadChanges();
+        });
+      } catch (e) {}
+    }
+
+    // Register PWA Service Worker for Mobile Home Screen install
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    loadInitial();
+    connectSSE();
+  </script>
+</body>
+</html>
